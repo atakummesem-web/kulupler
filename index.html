@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MESEM Kulüp Yönetimi</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--tx:#1b2433;--mut:#5b6678;--pri:#1d5fd6;--pri2:#e8f0fe;--bd:#d9dfe9;--ok:#157347;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141c;--card:#18202c;--tx:#e8edf5;--mut:#9aa6b8;--pri:#5b94f5;--pri2:#1e2f4d;--bd:#2c3748;--ok:#4cc38a;--warn:#f0a35a}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--tx);line-height:1.45}
+header{background:var(--pri);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;flex:1}
+header button{background:rgba(255,255,255,.18);color:#fff;border:0;padding:7px 12px;border-radius:6px;cursor:pointer;font-size:14px}
+main{max-width:1000px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:18px;margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+.big{cursor:pointer;text-align:center;padding:34px 16px;border:2px solid var(--bd);background:var(--card);border-radius:12px;font-size:19px;font-weight:bold;color:var(--tx)}
+.big:hover{border-color:var(--pri);background:var(--pri2)}
+.big small{display:block;font-weight:normal;font-size:14px;color:var(--mut);margin-top:6px}
+label{font-size:14px;color:var(--mut);display:block;margin-bottom:4px}
+select,input[type=text],input[type=password]{width:100%;padding:9px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:15px}
+select:disabled{opacity:.55}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.row>div{flex:1;min-width:220px}
+.radios{display:flex;gap:18px;flex-wrap:wrap;margin:14px 0 4px}
+.radios label{display:flex;align-items:center;gap:6px;color:var(--tx);margin:0;font-size:15px;cursor:pointer}
+button.b{background:var(--pri);color:#fff;border:0;padding:9px 16px;border-radius:6px;cursor:pointer;font-size:15px}
+button.b.sec{background:var(--pri2);color:var(--pri);border:1px solid var(--bd)}
+button.b.ok{background:var(--ok)}
+button.b:disabled{opacity:.5;cursor:not-allowed}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:center}
+.sp{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:middle}
+th{background:var(--pri2);color:var(--tx);position:sticky;top:0}
+.tw{overflow-x:auto}
+.muted{color:var(--mut);font-size:14px}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:var(--pri2);color:var(--pri)}
+.dirty{color:var(--warn);font-weight:bold}
+.saved{color:var(--ok);font-weight:bold}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal .card{max-width:420px;width:100%;margin:0}
+.hidden{display:none!important}
+.muted ul{margin:6px 0 0 18px;padding:0}
+input[type=file]{font-size:14px;max-width:100%}
+.x{background:none;border:0;color:#c0392b;cursor:pointer;font-size:16px}
+#login{max-width:360px;margin:12vh auto}
+</style>
+</head>
+<body>
+
+<div id="login" class="card hidden">
+  <h2 style="margin-top:0">MESEM Kulüp Yönetimi</h2>
+  <label for="pw">Öğretmen şifresi</label>
+  <input type="password" id="pw" autocomplete="current-password">
+  <p id="pwerr" class="hidden" style="color:#c0392b;margin:8px 0 0">Şifre hatalı.</p>
+  <div class="bar"><button class="b" id="pwbtn">Giriş</button></div>
+</div>
+
+<div id="app" class="hidden">
+<header>
+  <h1 id="title">MESEM Kulüp Yönetimi</h1>
+  <span class="muted" id="store" style="color:#dfe9ff"></span>
+  <button id="home">Ana sayfa</button>
+  <button id="logout">Çıkış</button>
+</header>
+<main id="main"></main>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="card">
+    <h3 style="margin-top:0">Listede olmayan öğrenci ekle</h3>
+    <p class="muted" id="mclass"></p>
+    <label for="mad">Ad Soyad</label><input type="text" id="mad">
+    <label for="mno" style="margin-top:10px">Öğrenci No</label><input type="text" id="mno">
+    <p id="merr" class="hidden" style="color:#c0392b"></p>
+    <div class="bar"><button class="b" id="madd">Ekle</button><button class="b sec" id="mcancel">Vazgeç</button></div>
+  </div>
+</div>
+
+<script type="module">
+/* ============ AYARLAR ============ */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, setPersistence, browserSessionPersistence, signInWithEmailAndPassword, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, collection, query, where, writeBatch, runTransaction } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+/* Firebase web yapılandırması (herkese açık olması normaldir; erişimi giriş + Firestore güvenlik kuralları korur). */
+const firebaseConfig = {
+  apiKey: "AIzaSyB4l8d9lUmhrXEPnpK9jvXyz2nSi33Z4gc",
+  authDomain: "mesem-kulup.firebaseapp.com",
+  projectId: "mesem-kulup",
+  storageBucket: "mesem-kulup.firebasestorage.app",
+  messagingSenderId: "277716476159",
+  appId: "1:277716476159:web:86d4856252b23517fc2cca"
+};
+
+/* Firebase Authentication > Users bölümünde oluşturacağınız iki hesabın e-postaları (sadece kullanıcı adı gibi çalışır).
+   ŞİFRELER bu dosyada YOKTUR; sadece Firebase'de durur. */
+const TEACHER_EMAIL = "ogretmen@mesem-kulup.local";
+const ADMIN_EMAIL   = "idareci@mesem-kulup.local";
+
+/* ============ VERİ ============ */
+/* Öğrenci listesi bu dosyada DEĞİLDİR; Firebase'de (Firestore) tutulur. Burada sadece kulüp bilgileri vardır. */
+const DATA = {"kulupler": [{"id": "k1", "ad": "KIZILAY KULÜBÜ", "gun": "SALI", "ogretmenler": ["İSA KUMCU", "BURAK BORHAN"]}, {"id": "k2", "ad": "YEŞİLAY KULÜBÜ", "gun": "SALI", "ogretmenler": ["BARIŞ CEM ATALAR", "ERCAN ATAK"]}, {"id": "k3", "ad": "BEYAZAY KULÜBÜ", "gun": "ÇARŞAMBA", "ogretmenler": ["DAMLA DEDE", "DUYGU YÜCEL"]}, {"id": "k4", "ad": "SİBERAY KULÜBÜ", "gun": "ÇARŞAMBA", "ogretmenler": ["MUSTAFA ŞAHİN", "İBRAHİM ÇELEBİ"]}, {"id": "k5", "ad": "TARİH VE KÜLTÜREL MİRAS KULÜBÜ", "gun": "PERŞEMBE", "ogretmenler": ["İLHAMİ GÜREL", "SİNAN ARSLAN"]}, {"id": "k6", "ad": "TABİAT VE YAŞANABİLİR ÇEVRE KULÜBÜ", "gun": "CUMA", "ogretmenler": ["KUDRET GÜLEÇ", "ÖZLEM ŞENOCAK"]}, {"id": "k7", "ad": "SAĞLIKLI YAŞAM VE FİZİKSEL AKTİVİTE KULÜBÜ", "gun": "CUMA", "ogretmenler": ["ANIL GÜNGÖR", "MUZAFFER YANIK"]}, {"id": "k8", "ad": "YAŞAM BECERİLERİ KULÜBÜ", "gun": "PAZARTESİ", "ogretmenler": ["MİHRİBAN RUKİYE YILMAZ", "AYŞE FİLİZLİ"]}, {"id": "k9", "ad": "AHİLİK VE FÜTÜVVET KULÜBÜ (KÜLTÜR DÜNYAMIZ TEMALI)", "gun": "PAZARTESİ", "ogretmenler": ["MURAT URANÜS", "ŞEMSETTİN ŞENGÜL"]}, {"id": "k10", "ad": "KÜLTÜR EDEBİYAT VE KÜTÜPHANECİLİK KULÜBÜ", "gun": "SALI", "ogretmenler": ["AHMET YAĞ", "GAZİ ŞAHİN", "FİLİZ SARIOĞLU"]}, {"id": "k11", "ad": "SATRANÇ KULÜBÜ", "gun": "PERŞEMBE", "ogretmenler": ["İLHAN ÖZTÜRK"]}, {"id": "k12", "ad": "SOSYAL YARDIMLAŞMA VE DAYANIŞMA VE DEĞERLER KULÜBÜ", "gun": "PERŞEMBE", "ogretmenler": ["ADEM GÜLER", "AYŞEGÜL TÜRKMEN"]}, {"id": "k13", "ad": "AFET FARKINDALIĞI KULÜBÜ (DOĞA ÇEVRE TOPLUM TEMALI)", "gun": "ÇARŞAMBA", "ogretmenler": ["MEHMET MERT", "YUSUF BAT", "OSMAN ARSLAN"]}, {"id": "k14", "ad": "GEZİ KULÜBÜ", "gun": "CUMA", "ogretmenler": ["ARZU HAZİNEDAR", "ERDİNÇ KOÇAN"]}]};
+
+const GUNLER = ["PAZARTESİ","SALI","ÇARŞAMBA","PERŞEMBE","CUMA"];
+
+/* ============ YARDIMCILAR ============ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const trSort = (a,b) => String(a).localeCompare(String(b),"tr");
+const numSort = (a,b) => (parseInt(a.no)||0)-(parseInt(b.no)||0) || trSort(a.ad,b.ad);
+const kulupById = id => DATA.kulupler.find(k => k.id === id);
+const levelOf = sube => parseInt(sube) || "";
+
+
+/* ============ VERİ TABANI KATMANI (Firebase) ============ */
+/* Firestore yapısı:
+   mesem/durum        -> kulüp atamaları, sınıf günleri, elle eklenen öğrenciler (tüm giriş yapanlar okur/yazar)
+   mesem/meta         -> şube listesi, toplam öğrenci, son yükleme zamanı (sadece idareci yazar)
+   ogrenciler/{sNNN}  -> her şube için bir belge: { sube, list:[{id,no,ad,sinif}] } (sadece idareci yazar) */
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+try { await setPersistence(auth, browserSessionPersistence); } catch(e){}
+
+const stateRef = doc(db, "mesem", "durum"), metaRef = doc(db, "mesem", "meta"), studCol = collection(db, "ogrenciler");
+const emptyState = () => ({ assign:{}, gun:{}, extra:[] });
+const parseState = snap => { let s = null; if (snap.exists()){ try { s = JSON.parse(snap.data().data); } catch(e){} } return Object.assign(emptyState(), s || {}); };
+const friendly = e => new Error(e && e.code === "permission-denied"
+  ? "Erişim izni yok. Giriş yapıldığından ve Firestore güvenlik kurallarının yayınlandığından emin olun."
+  : (e && e.message) || String(e));
+let metaCache = null, allCache = null;
+
+const Auth = {
+  isAdmin: () => !!auth.currentUser && auth.currentUser.email === ADMIN_EMAIL
+};
+
+const Store = {
+  async load(){ try { return parseState(await getDoc(stateRef)); } catch(e){ throw friendly(e); } },
+  /* En güncel veriyi okur, sadece değişiklikleri uygular, geri yazar (başka öğretmenin kaydını ezmemek için) */
+  async update(mutator){
+    try {
+      return await runTransaction(db, async tx => {
+        const s = parseState(await tx.get(stateRef)); mutator(s);
+        tx.set(stateRef, { data: JSON.stringify(s) }); return s;
+      });
+    } catch(e){ throw friendly(e); }
+  },
+  async meta(force){
+    if (metaCache && !force) return metaCache;
+    try {
+      const snap = await getDoc(metaRef);
+      metaCache = Object.assign({ subeler:[], total:0 }, snap.exists() ? snap.data() : {});
+      return metaCache;
+    } catch(e){ throw friendly(e); }
+  },
+  async sube(name){
+    try {
+      const snap = await getDocs(query(studCol, where("sube", "==", name))), out = [];
+      snap.forEach(d => { const x = d.data(); (x.list || []).forEach(o => out.push({ ...o, sube: x.sube })); });
+      return out;
+    } catch(e){ throw friendly(e); }
+  },
+  async all(force){
+    if (allCache && !force) return allCache;
+    try {
+      const snap = await getDocs(studCol), out = [];
+      snap.forEach(d => { const x = d.data(); (x.list || []).forEach(o => out.push({ ...o, sube: x.sube })); });
+      return (allCache = out);
+    } catch(e){ throw friendly(e); }
+  },
+  /* İdareci: Excel'den okunan listeyi Firebase'e yazar, eski şube belgelerini siler. */
+  async replaceStudents(p){
+    try {
+      const old = await getDocs(studCol), keep = new Set(), ops = [];
+      p.groups.forEach((g, i) => {
+        const id = "s" + String(i + 1).padStart(3, "0"); keep.add(id);
+        ops.push(b => b.set(doc(db, "ogrenciler", id), { sube: g.sube, list: g.list }));
+      });
+      old.forEach(d => { if (!keep.has(d.id)) ops.push(b => b.delete(d.ref)); });
+      ops.push(b => b.set(metaRef, { subeler: p.subeler, total: p.students.length, updatedAt: new Date().toISOString() }));
+      for (let k = 0; k < ops.length; k += 400){
+        const b = writeBatch(db); ops.slice(k, k + 400).forEach(f => f(b)); await b.commit();
+      }
+      metaCache = null; allCache = null;
+    } catch(e){ throw friendly(e); }
+  }
+};
+
+/* ============ EXCEL → FIREBASE (İDARECİ) ============ */
+const norm = s => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i").toLowerCase().replace(/\s+/g," ").trim();
+const clean = v => String(v ?? "").replace(/\s+/g," ").trim();
+
+/* Excel sayfasının boyutu bazen 1 milyon satır görünür; gerçekte dolu olan hücrelere göre kırpılır. */
+function sheetRows(ws){
+  let maxR = 0, maxC = 0;
+  for (const k in ws){
+    if (k[0] === "!") continue;
+    const a = XLSX.utils.decode_cell(k);
+    if (a.r > maxR) maxR = a.r;
+    if (a.c > maxC) maxC = a.c;
+  }
+  ws["!ref"] = XLSX.utils.encode_range({ s:{r:0,c:0}, e:{r:maxR,c:maxC} });
+  return XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:"" });
+}
+
+function parseStudentWorkbook(buf){
+  const wb = XLSX.read(buf, { type:"array" });
+  const nameOf = pre => wb.SheetNames.find(n => norm(n).startsWith(pre));
+  const stName = nameOf("ogrenci");
+  if (!stName) throw new Error("Excel dosyasında ÖĞRENCİLER sayfası bulunamadı.");
+  const rows = sheetRows(wb.Sheets[stName]);
+  const hi = rows.slice(0,10).findIndex(r => r.some(c => norm(c) === "ad soyad"));
+  if (hi < 0) throw new Error("ÖĞRENCİLER sayfasında “Ad Soyad” başlığı bulunamadı.");
+  const head = rows[hi].map(norm);
+  const ci = { id: head.indexOf("ogrenci id"), no: head.indexOf("ogrenci no"), ad: head.indexOf("ad soyad"),
+               sinif: head.indexOf("sinif"), sube: head.indexOf("sube adi") };
+  if (ci.sube < 0) throw new Error("ÖĞRENCİLER sayfasında “Şube Adı” sütunu bulunamadı.");
+  if (ci.no < 0 && ci.id < 0) throw new Error("ÖĞRENCİLER sayfasında “Öğrenci No” sütunu bulunamadı.");
+
+  const students = [], seenId = new Set(), seenNo = new Set();
+  let skipped = 0, dupId = 0, dupNo = 0;
+  for (const r of rows.slice(hi + 1)){
+    const ad = clean(r[ci.ad]), no = ci.no >= 0 ? clean(r[ci.no]) : "", sube = clean(r[ci.sube]);
+    if (!ad && !no && !sube) continue;                       // tamamen boş satır
+    const id = (ci.id >= 0 ? clean(r[ci.id]) : "") || no;
+    if (!ad || !sube || !id){ skipped++; continue; }
+    if (seenId.has(id)){ dupId++; continue; }
+    seenId.add(id);
+    if (no && seenNo.has(no)) dupNo++;
+    seenNo.add(no);
+    students.push({ id, no, ad, sube, sinif: (ci.sinif >= 0 && Number(r[ci.sinif])) || levelOf(sube) || 0 });
+  }
+  if (!students.length) throw new Error("ÖĞRENCİLER sayfasında öğrenci satırı bulunamadı.");
+
+  let subeler = [];
+  const sbName = nameOf("sube");
+  if (sbName){
+    const sr = sheetRows(wb.Sheets[sbName]);
+    const h = sr[0] || [];
+    let c = h.findIndex(x => norm(x) === "sube"), start = 1;
+    if (c < 0){ c = h.length > 1 ? 1 : 0; start = 0; }
+    subeler = [...new Set(sr.slice(start).map(r => clean(r[c])).filter(Boolean))];
+  }
+  const bySube = new Map();
+  students.forEach(o => {
+    if (!bySube.has(o.sube)) bySube.set(o.sube, []);
+    bySube.get(o.sube).push({ id:o.id, no:o.no, ad:o.ad, sinif:o.sinif });
+  });
+  const known = new Set(subeler), unknown = [...bySube.keys()].filter(k => !known.has(k));
+  const warnings = [];
+  if (subeler.length && unknown.length) warnings.push(`ŞUBELER sayfasında olmayan şube listeye eklendi (${unknown.length}): ${unknown.slice(0,5).join(", ")}${unknown.length > 5 ? "…" : ""}`);
+  if (skipped) warnings.push(`${skipped} satırda ad, şube veya numara eksik olduğu için atlandı.`);
+  if (dupId) warnings.push(`${dupId} satır aynı Öğrenci Id tekrarı olduğu için atlandı.`);
+  if (dupNo) warnings.push(`${dupNo} öğrencinin Öğrenci No değeri başka bir öğrenciyle aynı (kontrol edin).`);
+  subeler = subeler.concat(unknown);
+  const groups = subeler.filter(sb => bySube.has(sb)).map(sb => ({ sube: sb, list: bySube.get(sb).sort(numSort) }));
+  return { students, groups, subeler, warnings };
+}
+
+/* ============ İNDİRME (XLSX / PDF) ============ */
+function exportXlsx(fileName, sheetName, title, headers, rows, info){
+  const aoa = [[title], [info || ""], headers, ...rows];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = headers.map((h,i) => ({ wch: Math.min(60, Math.max(String(h).length, ...rows.map(r => String(r[i] ?? "").length)) + 2) }));
+  ws["!merges"] = [{ s:{r:0,c:0}, e:{r:0,c:headers.length-1} }].concat(info ? [{ s:{r:1,c:0}, e:{r:1,c:headers.length-1} }] : []);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.replace(/[\\/?*\[\]:]/g,"").slice(0,31) || "Liste");
+  XLSX.writeFile(wb, fileName + ".xlsx");
+}
+function exportPdf(title, headers, rows, info){
+  /* Türkçe karakterlerin sorunsuz çıkması için yazdırma penceresi kullanılır; "PDF olarak kaydet" seçilir. */
+  const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${esc(title)}</title>
+  <style>body{font-family:Arial,sans-serif;font-size:12px;margin:16px}h2{font-size:16px;margin:0 0 10px}
+  table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:5px 6px;text-align:left}
+  th{background:#e3e8f0}tr{page-break-inside:avoid}thead{display:table-header-group}</style></head><body>
+  <h2>${esc(title)}</h2>${info ? `<p style="margin:0 0 10px">${esc(info)}</p>` : ""}<table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead>
+  <tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
+  const f = document.createElement("iframe");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(f);
+  f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(()=>f.remove(), 2000); }, 300);
+}
+const safeName = s => s.replace(/[^\wÇĞİÖŞÜçğıöşü\- ]+/g,"").trim().replace(/\s+/g,"_");
+
+/* ============ GİRİŞ / GEZİNME ============ */
+const updateStoreLabel = () => { $("#store").textContent = "● Ortak veri tabanı (Firebase)" + (Auth.isAdmin() ? " · İdareci" : ""); };
+async function login(){
+  const btn = $("#pwbtn"), err = $("#pwerr"); btn.disabled = true; err.classList.add("hidden");
+  try { await signInWithEmailAndPassword(auth, TEACHER_EMAIL, $("#pw").value); }
+  catch(e){
+    err.textContent = e.code === "auth/network-request-failed" ? "Bağlantı hatası. İnternetinizi kontrol edin."
+      : e.code === "auth/too-many-requests" ? "Çok fazla deneme yapıldı. Biraz bekleyip tekrar deneyin." : "Şifre hatalı.";
+    err.classList.remove("hidden");
+  }
+  btn.disabled = false;
+}
+$("#pwbtn").onclick = login;
+$("#pw").onkeydown = e => { if (e.key === "Enter") login(); };
+$("#logout").onclick = async () => { if (guard()) { try { await signOut(auth); } catch(e){} location.reload(); } };
+$("#home").onclick = () => { if (guard()) renderHome(); };
+function showApp(){
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  updateStoreLabel(); renderHome();
+}
+let dirty = false;
+function guard(){ return !dirty || confirm("Kaydedilmemiş değişiklikler var. Yine de çıkılsın mı?"); }
+function setTitle(t){ $("#title").textContent = t; }
+window.addEventListener("beforeunload", e => { if (dirty){ e.preventDefault(); e.returnValue = ""; } });
+
+function renderHome(){
+  dirty = false; setTitle("MESEM Kulüp Yönetimi");
+  $("#main").innerHTML = `
+  <div class="grid2">
+    <button class="big" id="goS">Sınıf Öğretmeni İşlemleri<small>Öğrencilere kulüp ata, sınıf kulüp listesini indir</small></button>
+    <button class="big" id="goK">Kulüp Öğretmeni İşlemleri<small>Kulübüne atanan öğrencileri listele ve indir</small></button>
+    <button class="big" id="goA">İdareci İşlemleri<small>Tüm şubelerin durumunu ve atanmamış öğrencileri gör</small></button>
+  </div>
+  <p class="muted" id="counts" style="margin-top:20px">&nbsp;</p>`;
+  $("#goS").onclick = () => renderClassPage(); $("#goK").onclick = () => renderClubPage(); $("#goA").onclick = () => renderAdminPage();
+  Store.meta().then(m => { const el = $("#counts"); if (el) el.textContent = m.total
+    ? `${m.total} öğrenci · ${m.subeler.length} şube · ${DATA.kulupler.length} kulüp`
+    : "Öğrenci listesi henüz yüklenmedi (idareci Excel'den yüklemelidir)."; }).catch(e => { const el = $("#counts"); if (el) el.textContent = e.message; });
+}
+
+/* ============ SINIF ÖĞRETMENİ ============ */
+let work = null; // { sube, gun, mode, assign:{id:clubId}, extra:[] }
+
+async function renderClassPage(){
+  dirty = false; setTitle("Sınıf Öğretmeni İşlemleri"); work = null;
+  $("#main").innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let meta;
+  try { meta = await Store.meta(); } catch(err){ $("#main").innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  if (!meta.subeler.length){ $("#main").innerHTML = `<div class="card"><p style="margin:0">Öğrenci listesi henüz yüklenmedi. İdareci, “İdareci İşlemleri” bölümünden Excel dosyasını yüklemelidir.</p></div>`; return; }
+  const levels = [...new Set(meta.subeler.map(levelOf))].sort((a,b)=>a-b);
+  $("#main").innerHTML = `<div class="card"><div class="row"><div>
+    <label for="sube">Şube / Sınıf</label>
+    <select id="sube"><option value="">— Sınıfınızı seçin —</option>
+    ${levels.map(l=>`<optgroup label="${l}. Sınıf">${meta.subeler.filter(s=>levelOf(s)===l).map(s=>`<option>${esc(s)}</option>`).join("")}</optgroup>`).join("")}
+    </select></div></div></div><div id="classBody"></div>`;
+  $("#sube").onchange = async e => {
+    if (!guard()){ e.target.value = work ? work.sube : ""; return; }
+    dirty = false;
+    if (!e.target.value){ work = null; $("#classBody").innerHTML = ""; return; }
+    await loadClass(e.target.value);
+  };
+}
+
+async function loadClass(sube){
+  $("#classBody").innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let s, base;
+  try { [s, base] = await Promise.all([Store.load(), Store.sube(sube)]); } catch(err){ $("#classBody").innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  const extra = s.extra.filter(o => o.sube === sube);
+  const assign = {};
+  [...base, ...extra].forEach(o => { if (s.assign[o.id]) assign[o.id] = s.assign[o.id]; });
+  work = { sube, base, gun: s.gun[sube] || "", mode: "tavsiye", assign, extra: JSON.parse(JSON.stringify(extra)) };
+  drawClass();
+}
+
+const classStudents = () => [...work.base, ...work.extra].sort(numSort);
+
+function clubOptions(current){
+  let list = work.mode === "tavsiye" ? DATA.kulupler.filter(k => k.gun === work.gun) : DATA.kulupler.slice();
+  const cur = kulupById(current);
+  if (cur && !list.includes(cur)) list.push(cur);
+  list.sort((a,b)=>trSort(a.ad,b.ad));
+  return `<option value="">— Kulüp seçilmedi —</option>` + list.map(k =>
+    `<option value="${k.id}" ${k.id===current?"selected":""}>${esc(k.ad)}${work.mode==="tum"?" ("+k.gun+")":""}</option>`).join("");
+}
+
+function drawClass(){
+  const sts = classStudents();
+  const needDay = work.mode === "tavsiye" && !work.gun;
+  const recCount = DATA.kulupler.filter(k => k.gun === work.gun).length;
+  $("#classBody").innerHTML = `
+  <div class="card">
+    <div class="row"><div>
+      <label for="gun">${esc(work.sube)} sınıfının okula geldiği gün</label>
+      <select id="gun"><option value="">— Gün seçin —</option>${GUNLER.map(g=>`<option ${g===work.gun?"selected":""}>${g}</option>`).join("")}</select>
+    </div></div>
+    <div class="radios">
+      <label><input type="radio" name="mode" value="tavsiye" ${work.mode==="tavsiye"?"checked":""}> Tavsiye edilen kulüpler</label>
+      <label><input type="radio" name="mode" value="tum" ${work.mode==="tum"?"checked":""}> Tüm kulüpler</label>
+    </div>
+    <p class="muted" style="margin:6px 0 0">${
+      work.mode==="tum" ? "Tüm kulüpler listeleniyor (toplantı günleri parantez içinde)."
+      : needDay ? "Tavsiye edilen kulüpleri görmek için önce sınıfın okula geldiği günü seçin."
+      : `${work.gun} günü toplantı yapan ${recCount} kulüp listeleniyor.`}</p>
+  </div>
+  <div class="card">
+    <div class="bar">
+      <strong>${esc(work.sube)}</strong><span class="badge">${sts.length} öğrenci</span>
+      <span id="state" class="${dirty?"dirty":""}">${dirty?"Kaydedilmemiş değişiklik var":""}</span>
+      <span class="sp"></span>
+      <button class="b sec" id="addSt">+ Listede olmayan öğrenci ekle</button>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>#</th><th>Öğrenci No</th><th>Ad Soyad</th><th style="min-width:280px">Kulüp</th><th></th></tr></thead>
+      <tbody>${sts.map((o,i)=>`<tr>
+        <td>${i+1}</td><td>${esc(o.no)}</td>
+        <td>${esc(o.ad)}${o.manual?` <span class="badge">elle eklendi</span>`:""}</td>
+        <td><select data-id="${esc(o.id)}" class="clubsel" ${needDay?"disabled":""}>${clubOptions(work.assign[o.id])}</select></td>
+        <td>${o.manual?`<button class="x" title="Öğrenciyi kaldır" data-del="${esc(o.id)}">✕</button>`:""}</td>
+      </tr>`).join("")}</tbody></table></div>
+    <div class="bar">
+      <button class="b ok" id="save">Kaydet</button>
+      <span class="sp"></span>
+      <button class="b sec" id="dlx">Excel indir (.xlsx)</button>
+      <button class="b sec" id="dlp">PDF indir</button>
+    </div>
+  </div>`;
+
+  $("#gun").onchange = e => { work.gun = e.target.value; markDirty(); drawClass(); };
+  document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = e => { work.mode = e.target.value; drawClass(); });
+  document.querySelectorAll(".clubsel").forEach(sel => sel.onchange = e => {
+    const id = e.target.dataset.id;
+    if (e.target.value) work.assign[id] = e.target.value; else delete work.assign[id];
+    markDirty();
+  });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    const id = b.dataset.del;
+    if (!confirm("Bu öğrenci listeden kaldırılsın mı?")) return;
+    work.extra = work.extra.filter(o => o.id !== id); delete work.assign[id]; markDirty(); drawClass();
+  });
+  $("#addSt").onclick = openModal;
+  $("#save").onclick = saveClass;
+  $("#dlx").onclick = () => { const d = classExport(); exportXlsx(safeName(work.sube)+"_kulup_listesi", work.sube, d.title, d.headers, d.rows); };
+  $("#dlp").onclick = () => { const d = classExport(); exportPdf(d.title, d.headers, d.rows); };
+}
+function markDirty(){ dirty = true; const s = $("#state"); if (s){ s.className = "dirty"; s.textContent = "Kaydedilmemiş değişiklik var"; } }
+
+async function saveClass(){
+  const btn = $("#save"); btn.disabled = true; btn.textContent = "Kaydediliyor…";
+  const w = work, ids = classStudents().map(o => o.id);
+  try {
+    await Store.update(s => {
+      ids.forEach(id => { if (w.assign[id]) s.assign[id] = w.assign[id]; else delete s.assign[id]; });
+      if (w.gun) s.gun[w.sube] = w.gun; else delete s.gun[w.sube];
+      s.extra = s.extra.filter(o => o.sube !== w.sube).concat(w.extra);
+      Object.keys(s.assign).forEach(id => { /* kaldırılan elle eklenen öğrencilerin atamalarını temizle */
+        if (id.startsWith("m_") && !s.extra.some(o => o.id === id)) delete s.assign[id]; });
+    });
+    dirty = false; btn.disabled = false; btn.textContent = "Kaydet";
+    const st = $("#state"); st.className = "saved"; st.textContent = "✓ Kaydedildi";
+  } catch(err){
+    btn.disabled = false; btn.textContent = "Kaydet"; alert("Kaydedilemedi: " + err.message);
+  }
+}
+
+function classExport(){
+  const rows = classStudents().map((o,i) => {
+    const k = kulupById(work.assign[o.id]);
+    return [i+1, o.no, o.ad, k ? k.ad : "Atanmadı", k ? k.gun : ""];
+  });
+  return { title: `${work.sube} – MESEM Kulüp Listesi` + (work.gun ? ` (Okula geliş günü: ${work.gun})` : ""),
+           headers: ["S.No","Öğrenci No","Ad Soyad","Kulüp","Kulüp Toplantı Günü"], rows };
+}
+
+/* --- öğrenci ekleme penceresi --- */
+function openModal(){
+  $("#mclass").textContent = work.sube + " sınıfına eklenecek"; $("#mad").value = ""; $("#mno").value = "";
+  $("#merr").classList.add("hidden"); $("#modal").classList.remove("hidden"); $("#mad").focus();
+}
+$("#mcancel").onclick = () => $("#modal").classList.add("hidden");
+$("#madd").onclick = async () => {
+  const ad = $("#mad").value.replace(/\s+/g," ").trim(), no = $("#mno").value.trim(), err = $("#merr");
+  const fail = m => { err.textContent = m; err.classList.remove("hidden"); };
+  if (!ad) return fail("Ad Soyad girin.");
+  if (!no) return fail("Öğrenci numarası girin.");
+  let known; try { known = await Store.all(); } catch(e){ return fail(e.message); }
+  if (classStudents().some(o => String(o.no) === no) || known.some(o => String(o.no) === no))
+    return fail("Bu öğrenci numarası listede zaten var.");
+  work.extra.push({ id: "m_" + Date.now().toString(36) + Math.random().toString(36).slice(2,5), no, ad, sinif: levelOf(work.sube), sube: work.sube, manual: true });
+  $("#modal").classList.add("hidden"); markDirty(); drawClass();
+};
+
+/* ============ KULÜP ÖĞRETMENİ ============ */
+async function renderClubPage(){
+  dirty = false; setTitle("Kulüp Öğretmeni İşlemleri");
+  const ks = DATA.kulupler.slice().sort((a,b)=>trSort(a.ad,b.ad));
+  $("#main").innerHTML = `<div class="card"><div class="row"><div>
+    <label for="club">Kulüp</label>
+    <select id="club"><option value="">— Kulüp seçin —</option>
+      <option value="ALL">TÜM KULÜPLER (tüm okul listesi)</option>
+      ${ks.map(k=>`<option value="${k.id}">${esc(k.ad)} (${k.gun})</option>`).join("")}</select>
+  </div><div style="flex:0 0 auto"><button class="b sec" id="refresh">Yenile</button></div></div></div>
+  <div id="clubBody"></div>`;
+  $("#club").onchange = () => drawClub(); $("#refresh").onclick = () => drawClub(true);
+}
+
+async function drawClub(force){
+  const v = $("#club").value, body = $("#clubBody");
+  if (!v){ body.innerHTML = ""; return; }
+  body.innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let s, base;
+  try { [s, base] = await Promise.all([Store.load(), Store.all(force)]); } catch(err){ body.innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  const all = [...base, ...s.extra];
+  const all_ = v === "ALL";
+  let list = all.filter(o => s.assign[o.id] && (all_ || s.assign[o.id] === v));
+  const kOrder = id => DATA.kulupler.findIndex(k => k.id === id);
+  list.sort((a,b) => (all_ ? trSort(kulupById(s.assign[a.id]).ad, kulupById(s.assign[b.id]).ad) : 0)
+    || (a.sinif - b.sinif) || trSort(a.sube, b.sube) || numSort(a,b));
+  const k = all_ ? null : kulupById(v);
+  const headers = all_ ? ["S.No","Kulüp","Toplantı Günü","Sınıf","Şube","Öğrenci No","Ad Soyad"]
+                       : ["S.No","Sınıf","Şube","Öğrenci No","Ad Soyad"];
+  const rows = list.map((o,i) => {
+    const kk = kulupById(s.assign[o.id]);
+    return all_ ? [i+1, kk.ad, kk.gun, o.sinif, o.sube, o.no, o.ad] : [i+1, o.sinif, o.sube, o.no, o.ad];
+  });
+  const title = all_ ? "MESEM – Tüm Kulüpler Öğrenci Listesi" : `${k.ad} – Öğrenci Listesi (${k.gun})`;
+  body.innerHTML = `<div class="card">
+    <div class="bar"><strong>${esc(all_ ? "Tüm kulüpler" : k.ad)}</strong><span class="badge">${list.length} öğrenci</span></div>
+    ${all_ ? "" : `<p class="muted" style="margin:0 0 6px">Toplantı günü: <b>${k.gun}</b> · Danışman öğretmenler: ${esc(k.ogretmenler.join(", "))}</p>`}
+    ${list.length ? `<div class="tw"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="bar"><span class="sp"></span>
+        <button class="b sec" id="kx">Excel indir (.xlsx)</button><button class="b sec" id="kp">PDF indir</button></div>`
+      : `<p class="muted">Bu seçim için henüz kulübe atanmış öğrenci yok.</p>`}
+  </div>`;
+  if (list.length){
+    const info = all_ ? "" : `Toplantı günü: ${k.gun} · Danışman öğretmenler: ${k.ogretmenler.join(", ")}`;
+    $("#kx").onclick = () => exportXlsx(safeName(all_ ? "tum_kulupler" : k.ad), all_ ? "Tüm Kulüpler" : k.ad.slice(0,28), title, headers, rows, info);
+    $("#kp").onclick = () => exportPdf(title, headers, rows, info);
+  }
+}
+
+/* ============ İDARECİ: ÖĞRENCİ LİSTESİ YÜKLEME ============ */
+function uploadCard(meta){
+  const info = meta.total
+    ? `Firebase'de kayıtlı liste: <b>${meta.total}</b> öğrenci · <b>${meta.subeler.length}</b> şube${meta.updatedAt ? " · son yükleme: " + esc(new Date(meta.updatedAt).toLocaleString("tr-TR")) : ""}`
+    : "Firebase'de henüz öğrenci listesi yok.";
+  if (!Auth.isAdmin()) return `<div class="card"><strong>Öğrenci listesi (Excel)</strong>
+    <p class="muted">${info}</p>
+    <p class="muted">Listeyi yüklemek veya değiştirmek için idareci girişi gerekir.</p>
+    <div class="row"><div><label for="apw">İdareci şifresi</label><input type="password" id="apw" autocomplete="current-password"></div>
+    <div style="flex:0 0 auto"><button class="b" id="alogin">İdareci girişi</button></div></div>
+    <p id="aerr" class="hidden" style="color:#c0392b;margin:8px 0 0"></p></div>`;
+  return `<div class="card"><strong>Öğrenci listesi (Excel)</strong> <span class="badge">İdareci</span>
+    <p class="muted">${info}</p>
+    <p class="muted">Excel'deki ÖĞRENCİLER (ve varsa ŞUBELER) sayfası Firebase'e kaydedilir. Yeni yükleme eski listenin yerine geçer; kulüp atamaları öğrenci kimliği eşleşenler için korunur. Büyük dosyalarda okuma birkaç saniye sürebilir.</p>
+    <div class="row"><div><label for="xfile">Excel dosyası (.xlsx)</label><input type="file" id="xfile" accept=".xlsx,.xls"></div>
+    <div style="flex:0 0 auto"><button class="b ok" id="xsave" disabled>Firebase'e kaydet</button></div></div>
+    <div id="xprev" class="muted" style="margin-top:10px"></div></div>`;
+}
+function wireAdmin(){
+  if ($("#alogin")){
+    const go = async () => {
+      const err = $("#aerr"); err.classList.add("hidden");
+      try { await signInWithEmailAndPassword(auth, ADMIN_EMAIL, $("#apw").value); updateStoreLabel(); renderAdminPage(); }
+      catch(e){
+        err.textContent = e.code === "auth/network-request-failed" ? "Bağlantı hatası." : e.code === "auth/too-many-requests" ? "Çok fazla deneme. Biraz bekleyin." : "İdareci şifresi hatalı.";
+        err.classList.remove("hidden");
+      }
+    };
+    $("#alogin").onclick = go; $("#apw").onkeydown = e => { if (e.key === "Enter") go(); };
+  }
+  if ($("#xfile")){
+    let parsed = null; const prev = $("#xprev"), save = $("#xsave");
+    $("#xfile").onchange = async e => {
+      parsed = null; save.disabled = true; prev.innerHTML = "";
+      const f = e.target.files[0]; if (!f) return;
+      prev.textContent = "Dosya okunuyor…";
+      await new Promise(r => setTimeout(r, 30));
+      try {
+        parsed = parseStudentWorkbook(await f.arrayBuffer());
+        prev.innerHTML = `<b>${parsed.students.length}</b> öğrenci · <b>${parsed.groups.length}</b> şube bulundu.`
+          + (parsed.warnings.length ? `<ul>${parsed.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : "");
+        save.disabled = false;
+      } catch(err){ parsed = null; prev.innerHTML = `<span style="color:#c0392b">${esc(err.message)}</span>`; }
+    };
+    save.onclick = async () => {
+      if (!parsed || !confirm(`Firebase'deki öğrenci listesi bu dosyadaki ${parsed.students.length} öğrenciyle değiştirilecek. Devam edilsin mi?`)) return;
+      save.disabled = true; prev.textContent = "Kaydediliyor…";
+      try { await Store.replaceStudents(parsed); alert("Öğrenci listesi Firebase'e kaydedildi."); renderAdminPage(true); }
+      catch(err){ save.disabled = false; prev.innerHTML = `<span style="color:#c0392b">Kaydedilemedi: ${esc(err.message)}</span>`; }
+    };
+  }
+}
+
+/* ============ İDARECİ ============ */
+async function renderAdminPage(force){
+  dirty = false; setTitle("İdareci İşlemleri");
+  const body = $("#main"); body.innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let s, meta, base;
+  try { [s, meta, base] = await Promise.all([Store.load(), Store.meta(force), Store.all(force)]); } catch(err){ body.innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  const all = [...base, ...s.extra];
+  const upload = uploadCard(meta);
+  if (!all.length){
+    body.innerHTML = upload + `<p class="muted">Öğrenci listesi henüz yüklenmedi. Yüklenene kadar sınıf ve kulüp işlemleri yapılamaz.</p>`;
+    wireAdmin(); return;
+  }
+  const bySube = {};
+  meta.subeler.forEach(sb => bySube[sb] = []);
+  all.forEach(o => { (bySube[o.sube] = bySube[o.sube] || []).push(o); });
+  const sumHeaders = ["Şube","Okula Geliş Günü","Öğrenci Sayısı","Kulübü Atanan","Kulübü Atanmayan","Durum"];
+  const sumRows = meta.subeler.map(sb => {
+    const l = bySube[sb], a = l.filter(o => s.assign[o.id]).length;
+    return [sb, s.gun[sb] || "Seçilmedi", l.length, a, l.length - a, a === l.length && l.length ? "Tamamlandı" : a ? "Devam ediyor" : "Başlanmadı"];
+  });
+  const tot = sumRows.reduce((t,r) => [t[0]+r[2], t[1]+r[3]], [0,0]);
+  const doneCls = sumRows.filter(r => r[5] === "Tamamlandı").length;
+  const unHeaders = ["S.No","Sınıf","Şube","Öğrenci No","Ad Soyad"];
+  const unRows = all.filter(o => !s.assign[o.id]).sort((a,b) => (a.sinif-b.sinif) || trSort(a.sube,b.sube) || numSort(a,b))
+    .map((o,i) => [i+1, o.sinif, o.sube, o.no, o.ad]);
+  const tbl = (h,r) => `<div class="tw"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${r.map(x=>`<tr>${x.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  body.innerHTML = upload + `
+  <div class="card">
+    <div class="bar"><strong>Genel durum</strong>
+      <span class="badge">${tot[1]} / ${tot[0]} öğrenciye kulüp atandı</span>
+      <span class="badge">${doneCls} / ${meta.subeler.length} şube tamamlandı</span>
+      <span class="sp"></span><button class="b sec" id="aref">Yenile</button></div>
+    ${tbl(sumHeaders, sumRows)}
+    <div class="bar"><span class="sp"></span><button class="b sec" id="sx">Excel indir (.xlsx)</button><button class="b sec" id="sp">PDF indir</button></div>
+  </div>
+  <div class="card">
+    <div class="bar"><strong>Kulübü atanmamış öğrenciler</strong><span class="badge">${unRows.length} öğrenci</span></div>
+    ${unRows.length ? tbl(unHeaders, unRows) + `<div class="bar"><span class="sp"></span><button class="b sec" id="ux">Excel indir (.xlsx)</button><button class="b sec" id="up">PDF indir</button></div>` : `<p class="muted">Tüm öğrencilere kulüp atanmış.</p>`}
+  </div>
+  <p class="muted">Kulüp bazlı veya tüm okul kulüp listesi için "Kulüp Öğretmeni İşlemleri" bölümünü kullanabilirsiniz.</p>`;
+  $("#aref").onclick = () => renderAdminPage(true);
+  $("#sx").onclick = () => exportXlsx("sube_durum_ozeti","Şube Durumu","MESEM – Şube Bazlı Kulüp Atama Durumu",sumHeaders,sumRows);
+  $("#sp").onclick = () => exportPdf("MESEM – Şube Bazlı Kulüp Atama Durumu",sumHeaders,sumRows);
+  if (unRows.length){
+    $("#ux").onclick = () => exportXlsx("kulubu_atanmamis_ogrenciler","Atanmamış","MESEM – Kulübü Atanmamış Öğrenciler",unHeaders,unRows);
+    $("#up").onclick = () => exportPdf("MESEM – Kulübü Atanmamış Öğrenciler",unHeaders,unRows);
+  }
+  wireAdmin();
+}
+
+let appShown = false;
+onAuthStateChanged(auth, user => { if (user && !appShown){ appShown = true; showApp(); } });
+/* Öğretmen şifresi kaldırıldı: şifresiz (anonim) oturum otomatik açılır. */
+if (!auth.currentUser) {
+  try { await signInAnonymously(auth); }
+  catch(e){
+    $("#login").classList.remove("hidden");
+    $("#pwbtn").classList.add("hidden"); $("#pw").classList.add("hidden"); document.querySelector('label[for="pw"]').classList.add("hidden");
+    const err = $("#pwerr"); err.textContent = "Bağlantı kurulamadı: " + (e.code || e.message); err.classList.remove("hidden");
+  }
+}
+</script>
+</body>
+</html>
