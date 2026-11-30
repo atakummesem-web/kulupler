@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MESEM Kulüp Yönetimi</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--tx:#1b2433;--mut:#5b6678;--pri:#1d5fd6;--pri2:#e8f0fe;--bd:#d9dfe9;--ok:#157347;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141c;--card:#18202c;--tx:#e8edf5;--mut:#9aa6b8;--pri:#5b94f5;--pri2:#1e2f4d;--bd:#2c3748;--ok:#4cc38a;--warn:#f0a35a}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--tx);line-height:1.45}
+header{background:var(--pri);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;flex:1}
+header button{background:rgba(255,255,255,.18);color:#fff;border:0;padding:7px 12px;border-radius:6px;cursor:pointer;font-size:14px}
+main{max-width:1000px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:18px;margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+.big{cursor:pointer;text-align:center;padding:34px 16px;border:2px solid var(--bd);background:var(--card);border-radius:12px;font-size:19px;font-weight:bold;color:var(--tx)}
+.big:hover{border-color:var(--pri);background:var(--pri2)}
+.big small{display:block;font-weight:normal;font-size:14px;color:var(--mut);margin-top:6px}
+label{font-size:14px;color:var(--mut);display:block;margin-bottom:4px}
+select,input[type=text],input[type=password]{width:100%;padding:9px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font-size:15px}
+select:disabled{opacity:.55}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.row>div{flex:1;min-width:220px}
+.radios{display:flex;gap:18px;flex-wrap:wrap;margin:14px 0 4px}
+.radios label{display:flex;align-items:center;gap:6px;color:var(--tx);margin:0;font-size:15px;cursor:pointer}
+button.b{background:var(--pri);color:#fff;border:0;padding:9px 16px;border-radius:6px;cursor:pointer;font-size:15px}
+button.b.sec{background:var(--pri2);color:var(--pri);border:1px solid var(--bd)}
+button.b.ok{background:var(--ok)}
+button.b:disabled{opacity:.5;cursor:not-allowed}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:center}
+.sp{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:middle}
+th{background:var(--pri2);color:var(--tx);position:sticky;top:0}
+.tw{overflow-x:auto}
+.muted{color:var(--mut);font-size:14px}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:var(--pri2);color:var(--pri)}
+.dirty{color:var(--warn);font-weight:bold}
+.saved{color:var(--ok);font-weight:bold}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal .card{max-width:420px;width:100%;margin:0}
+.hidden{display:none!important}
+.x{background:none;border:0;color:#c0392b;cursor:pointer;font-size:16px}
+#login{max-width:360px;margin:12vh auto}
+</style>
+</head>
+<body>
+
+<div id="login" class="card">
+  <h2 style="margin-top:0">MESEM Kulüp Yönetimi</h2>
+  <label for="pw">Öğretmen şifresi</label>
+  <input type="password" id="pw" autocomplete="current-password">
+  <p id="pwerr" class="hidden" style="color:#c0392b;margin:8px 0 0">Şifre hatalı.</p>
+  <div class="bar"><button class="b" id="pwbtn">Giriş</button></div>
+</div>
+
+<div id="app" class="hidden">
+<header>
+  <h1 id="title">MESEM Kulüp Yönetimi</h1>
+  <span class="muted" id="store" style="color:#dfe9ff"></span>
+  <button id="home">Ana sayfa</button>
+  <button id="logout">Çıkış</button>
+</header>
+<main id="main"></main>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="card">
+    <h3 style="margin-top:0">Listede olmayan öğrenci ekle</h3>
+    <p class="muted" id="mclass"></p>
+    <label for="mad">Ad Soyad</label><input type="text" id="mad">
+    <label for="mno" style="margin-top:10px">Öğrenci No</label><input type="text" id="mno">
+    <p id="merr" class="hidden" style="color:#c0392b"></p>
+    <div class="bar"><button class="b" id="madd">Ekle</button><button class="b sec" id="mcancel">Vazgeç</button></div>
+  </div>
+</div>
+
+<script>
+/* ============ AYARLAR ============ */
+const PASSWORD = "atakum55";
+
+/* Ortak (tüm öğretmenlerin gördüğü) veri tabanı için Firebase Firestore bilgilerini doldurun.
+   Boş bırakılırsa veriler sadece o bilgisayarın tarayıcısında saklanır (README'ye bakın). */
+const FIREBASE = { apiKey: "AIzaSyB4l8d9lUmhrXEPnpK9jvXyz2nSi33Z4gc", projectId: "mesem-kulup" };
+
+/* ============ VERİ (Excel'den üretildi) ============ */
+const DATA = {"subeler": ["9- BİLİŞİM", "9- GÜZELLİK A ŞUBESİ", "9- GÜZELLİK B ŞUBESİ", "9 GÜZELLİK C ŞUBESİ", "9- İNŞAAT", "9 METAL TEK.", "9- MOBİLYA", "9 MOBİLYA DEMAMSIZ", "9- MOTORLU ARAÇLAR A ŞUBESİ", "9- MOTORLU ARAÇLAR B ŞUBESİ", "9 PAZARLAMA", "9- TESİSAT", "9-ELEKTİRİK", "9-EV VE SÜS HAYVANLARI", "9-MUHASEBE", "9-YİYECEK A", "10 - ELEKTİRİK A ŞUBESİ", "10 - ELEKTİRİK B ŞUBESİ", "10 - MOBİLYA", "10 - MOTOR A", "10 - MOTOR B", "10- BİLİŞİM", "10- EVCİL HAYVANCILIK", "10- GÜZELLİK ERKEK-1", "10- GÜZELLİK ERKEK-2", "10- GÜZELLİK KADIN-1", "10- GÜZELLİK KADIN-2", "10- TESİSAT", "10- YİYECEK A ŞUBESİ", "10- YİYECEK B ŞUBESİ", "10-İNŞAAT", "10-METAL", "10-MODA TASARIM", "10-MUHASEBE", "10-PAZARLAMA", "11- GAZ VE YAKI SİS", "11- GÜZELLİK CİLT BAKIM", "11- ISITMA V ESIHHI TES", "11- İKLİMLENDİRME", "11- İNŞAAT MİMARİ YAPI RESS", "11- MAKİNE BAKIM ONARIM", "11- MUHASEBE", "11 OTOMOTİV BOYA", "11 TERZİLİK", "11- YİYECEK AŞCILIK", "11- YİYECEK FIRINCILIK", "11- YİYECEK PASTA VE TATLI", "11-ASANSÖR SİS", "11-DİZEL MOTOR", "11-EV ALETLERİ", "11-EVCİL HAYVANCILIK", "11-FOTOĞRAF", "11-GÖRÜNTÜ VE SES SİSTEMLERİ", "11-GÜZELLİK ERKEK KUAFÖR A", "11-GÜZELLİK ERKEK KUAFÖR B", "11-GÜZELLİK KADIN KUAFÖR A", "11-GÜZELLİK KADIN KUAFÖR B", "11-HABERLEŞME SİSTEMLERİ", "11-İNŞAAT YAPI YALITIMI", "11-MOBİLYA", "11-MOTOSİKİLET", "11-OTO ELEKT", "11-OTO ELEKTROMEKANİK", "11-OTO GÖVDE", "11-OTOMOTİV MEKANİKERLİĞİ", "11-PANO", "11-TEKNİK SERVİS", "11-TESİ SOĞUTMA SİS", "11-YAZILIM", "12 - ELEKTRİK TESİSAT PANO", "12 - CİLT BAKIMI VE MAKYAJ", "12 - ERKEK KUAFÖRLÜĞÜ", "12 - ISITMA VE SIHHİ TESİSAT SİSTEMLERİ", "12 - KADIN KUAFÖRLÜĞÜ", "12 - PASTA VE TATLI", "12- AŞÇILIK", "12 DİZEL MOTORLARI POMPA VE ENJEKTÖR AYAR", "12- ELEKTİRİKLİ EV ALETLERİ TEKNİK SERVİSİ", "12- İKLİMLENDİRME", "12- KANTİN İŞLETMECİLİĞİ", "12- MAKİNE BAKIM ONARIM", "12 MOTOSIKLET TAMİRCİLİĞİ", "12- OTO ELEKTRİK", "12 OTO ELEKTROMEKANİKERLİĞİ", "12 OTO GÖVDE", "12- ÖNDÜZEN AYAR", "12-BİLİŞM", "12-FIRINCILIK", "12-GÖRÜNTÜ VE SES", "12-MOTORLU ARAÇLAR", "12-MUHASEBE", "12-STATİK YAPI"], "ogrenciler": [{"id": "7042964", "no": "870", "ad": "Ahmet Sertaç SOĞUR", "sinif": 9, "sube": "9- BİLİŞİM"}, {"id": "5063525", "no": "73", "ad": "Kübra ASMA", "sinif": 9, "sube": "9- GÜZELLİK A ŞUBESİ"}, {"id": "5559995", "no": "687", "ad": "Hüseyin KINAY", "sinif": 9, "sube": "9- GÜZELLİK B ŞUBESİ"}, {"id": "5148728", "no": "294", "ad": "Fatih GONCA", "sinif": 9, "sube": "9 GÜZELLİK C ŞUBESİ"}, {"id": "6953415", "no": "757", "ad": "Abbas Abdulameer A. ABDULWAHID", "sinif": 9, "sube": "9- İNŞAAT"}, {"id": "7031164", "no": "953", "ad": "Siraç SAYMAZ", "sinif": 9, "sube": "9 METAL TEK."}, {"id": "6872310", "no": "719", "ad": "Enes Muhammed ÇAKIR", "sinif": 9, "sube": "9- MOBİLYA"}, {"id": "5127963", "no": "178", "ad": "Berk ERDEN", "sinif": 9, "sube": "9 MOBİLYA DEMAMSIZ"}, {"id": "7033632", "no": "752", "ad": "Orkun ARSLAN", "sinif": 9, "sube": "9- MOTORLU ARAÇLAR A ŞUBESİ"}, {"id": "6952930", "no": "756", "ad": "Sefa BAY", "sinif": 9, "sube": "9- MOTORLU ARAÇLAR B ŞUBESİ"}, {"id": "7330746", "no": "1187", "ad": "Seyedmohammadrasoul HASHEMI SIRIZI", "sinif": 9, "sube": "9 PAZARLAMA"}, {"id": "4663242", "no": "530", "ad": "Bulut DAĞ", "sinif": 9, "sube": "9- TESİSAT"}, {"id": "5202406", "no": "304", "ad": "Ömer Eren AKBAŞ", "sinif": 9, "sube": "9-ELEKTİRİK"}, {"id": "5522597", "no": "632", "ad": "Nilay ÇORBACI", "sinif": 9, "sube": "9-EV VE SÜS HAYVANLARI"}, {"id": "6974403", "no": "783", "ad": "Cemresu ALTUN", "sinif": 9, "sube": "9-MUHASEBE"}, {"id": "5481764", "no": "555", "ad": "Ali Eymen AKYÜZ", "sinif": 9, "sube": "9-YİYECEK A"}, {"id": "5040950", "no": "42", "ad": "Can BAL", "sinif": 10, "sube": "10 - ELEKTİRİK A ŞUBESİ"}, {"id": "4847723", "no": "3", "ad": "Berkay AKMANTEMİZ", "sinif": 10, "sube": "10 - ELEKTİRİK B ŞUBESİ"}, {"id": "5072221", "no": "76", "ad": "Ayaz CAN", "sinif": 10, "sube": "10 - MOBİLYA"}, {"id": "5089286", "no": "89", "ad": "Furkan UZUN", "sinif": 10, "sube": "10 - MOTOR A"}, {"id": "5102551", "no": "162", "ad": "Lokman Berat KODALAK", "sinif": 10, "sube": "10 - MOTOR B"}, {"id": "5108090", "no": "124", "ad": "Oğuz Kağan ARSLAN", "sinif": 10, "sube": "10- BİLİŞİM"}, {"id": "5151858", "no": "241", "ad": "Öykü Liva ŞENTÜRK", "sinif": 10, "sube": "10- EVCİL HAYVANCILIK"}, {"id": "4625118", "no": "350", "ad": "Arda Berkin KESKİN", "sinif": 10, "sube": "10- GÜZELLİK ERKEK-1"}, {"id": "5079390", "no": "82", "ad": "Sefa ÇAKIR", "sinif": 10, "sube": "10- GÜZELLİK ERKEK-2"}, {"id": "5033493", "no": "24", "ad": "Ecrinsu ÇOŞGUN", "sinif": 10, "sube": "10- GÜZELLİK KADIN-1"}, {"id": "5066752", "no": "84", "ad": "Ahmet YILMAZ", "sinif": 10, "sube": "10- GÜZELLİK KADIN-2"}, {"id": "5049460", "no": "69", "ad": "İlker DİNCER", "sinif": 10, "sube": "10- TESİSAT"}, {"id": "5027421", "no": "5", "ad": "Tekin AYDEMİR", "sinif": 10, "sube": "10- YİYECEK A ŞUBESİ"}, {"id": "5186209", "no": "289", "ad": "Ecrin KARABEL", "sinif": 10, "sube": "10- YİYECEK B ŞUBESİ"}, {"id": "5223876", "no": "357", "ad": "Hira Nur İYEM", "sinif": 10, "sube": "10-İNŞAAT"}, {"id": "5563120", "no": "1046", "ad": "Erdem EKER", "sinif": 10, "sube": "10-METAL"}, {"id": "6938469", "no": "730", "ad": "Kübra Zülal GÜRLEYEN", "sinif": 10, "sube": "10-MODA TASARIM"}, {"id": "4804980", "no": "240", "ad": "Elif Derya NİGİZ", "sinif": 10, "sube": "10-MUHASEBE"}, {"id": "5619812", "no": "709", "ad": "Seyedmohammadarash HASHEMI SIRIZI", "sinif": 10, "sube": "10-PAZARLAMA"}, {"id": "4667695", "no": "139", "ad": "Uğur YILMAZ", "sinif": 11, "sube": "11- GAZ VE YAKI SİS"}, {"id": "5056541", "no": "63", "ad": "İrem Su KARAGÖL", "sinif": 11, "sube": "11- GÜZELLİK CİLT BAKIM"}, {"id": "4717544", "no": "1", "ad": "Bedirhan ARSLAN", "sinif": 11, "sube": "11- ISITMA V ESIHHI TES"}, {"id": "4708935", "no": "243", "ad": "Emirhan ODA", "sinif": 11, "sube": "11- İKLİMLENDİRME"}, {"id": "5102383", "no": "102", "ad": "Melikenur ARSLAN", "sinif": 11, "sube": "11- İNŞAAT MİMARİ YAPI RESS"}, {"id": "4560441", "no": "482", "ad": "Utku Eren ÜNLÜ", "sinif": 11, "sube": "11- MAKİNE BAKIM ONARIM"}, {"id": "5461823", "no": "543", "ad": "Aleyna ÜNLÜ", "sinif": 11, "sube": "11- MUHASEBE"}, {"id": "7041046", "no": "872", "ad": "Muhammadsaıd ABDULLAEV", "sinif": 11, "sube": "11 OTOMOTİV BOYA"}, {"id": "7293200", "no": "1123", "ad": "Tuğçe EMER", "sinif": 11, "sube": "11 TERZİLİK"}, {"id": "4732466", "no": "2", "ad": "İlkay ÇOLAK", "sinif": 11, "sube": "11- YİYECEK AŞCILIK"}, {"id": "4602053", "no": "58", "ad": "Vahap ERGÜL", "sinif": 11, "sube": "11- YİYECEK FIRINCILIK"}, {"id": "4622398", "no": "323", "ad": "Melek SARI", "sinif": 11, "sube": "11- YİYECEK PASTA VE TATLI"}, {"id": "4693734", "no": "437", "ad": "Ahmet Emin YILMAZ", "sinif": 11, "sube": "11-ASANSÖR SİS"}, {"id": "5133188", "no": "992", "ad": "Kerem ZENGİN", "sinif": 11, "sube": "11-DİZEL MOTOR"}, {"id": "5434972", "no": "546", "ad": "Mehmet Haktan OCAK", "sinif": 11, "sube": "11-EV ALETLERİ"}, {"id": "5545566", "no": "663", "ad": "Pınar USTA", "sinif": 11, "sube": "11-EVCİL HAYVANCILIK"}, {"id": "4645137", "no": "160", "ad": "Ömer Sayit ÇELİK", "sinif": 11, "sube": "11-FOTOĞRAF"}, {"id": "5140411", "no": "204", "ad": "Caner BAL", "sinif": 11, "sube": "11-GÖRÜNTÜ VE SES SİSTEMLERİ"}, {"id": "4166883", "no": "134", "ad": "Lütfi ODA", "sinif": 11, "sube": "11-GÜZELLİK ERKEK KUAFÖR A"}, {"id": "5033170", "no": "37", "ad": "Umutcan CILIZ", "sinif": 11, "sube": "11-GÜZELLİK ERKEK KUAFÖR B"}, {"id": "5030078", "no": "38", "ad": "Osman Baran ÖZTÜRK", "sinif": 11, "sube": "11-GÜZELLİK KADIN KUAFÖR A"}, {"id": "5142359", "no": "198", "ad": "Hümeysa KELEŞ", "sinif": 11, "sube": "11-GÜZELLİK KADIN KUAFÖR B"}, {"id": "4575745", "no": "495", "ad": "Semih CÜRE", "sinif": 11, "sube": "11-HABERLEŞME SİSTEMLERİ"}, {"id": "4768307", "no": "340", "ad": "Halil İbrahim ÇULHA", "sinif": 11, "sube": "11-İNŞAAT YAPI YALITIMI"}, {"id": "5049564", "no": "53", "ad": "Ömer Faruk ALİREİSOĞLU", "sinif": 11, "sube": "11-MOBİLYA"}, {"id": "4609936", "no": "231", "ad": "İsmail YAZICI", "sinif": 11, "sube": "11-MOTOSİKİLET"}, {"id": "4572531", "no": "408", "ad": "Hüseyin Mert AKBAŞ", "sinif": 11, "sube": "11-OTO ELEKT"}, {"id": "4847820", "no": "721", "ad": "Yiğit YILMAZ", "sinif": 11, "sube": "11-OTO ELEKTROMEKANİK"}, {"id": "4690464", "no": "41", "ad": "Yiğit Efe SEMİZ", "sinif": 11, "sube": "11-OTO GÖVDE"}, {"id": "4096552", "no": "337", "ad": "Barış KAYA", "sinif": 11, "sube": "11-OTOMOTİV MEKANİKERLİĞİ"}, {"id": "4710905", "no": "6", "ad": "Mikail KOÇAK", "sinif": 11, "sube": "11-PANO"}, {"id": "5027761", "no": "107", "ad": "Taha TOK", "sinif": 11, "sube": "11-TEKNİK SERVİS"}, {"id": "4131591", "no": "142", "ad": "Yusuf DİLMAÇ", "sinif": 11, "sube": "11-TESİ SOĞUTMA SİS"}, {"id": "4815987", "no": "238", "ad": "Ozan Taha PAKYILDIZ", "sinif": 11, "sube": "11-YAZILIM"}, {"id": "4278030", "no": "67", "ad": "Ahmet Can AKBAŞ", "sinif": 11, "sube": "12 - ELEKTRİK TESİSAT PANO"}, {"id": "4847916", "no": "144", "ad": "Hira Berfin UYANIK", "sinif": 12, "sube": "12 - CİLT BAKIMI VE MAKYAJ"}, {"id": "4094977", "no": "66", "ad": "Yiğit Emre HOPAÇ", "sinif": 12, "sube": "12 - ERKEK KUAFÖRLÜĞÜ"}, {"id": "4281865", "no": "12", "ad": "Arda KURT", "sinif": 12, "sube": "12 - ISITMA VE SIHHİ TESİSAT SİSTEMLERİ"}, {"id": "2073673", "no": "23", "ad": "Elanur KORKMAZ", "sinif": 12, "sube": "12 - KADIN KUAFÖRLÜĞÜ"}, {"id": "4746250", "no": "562", "ad": "Rashıda SULTANOVA", "sinif": 12, "sube": "12 - PASTA VE TATLI"}, {"id": "4270361", "no": "397", "ad": "Anıl YİĞİT", "sinif": 12, "sube": "12- AŞÇILIK"}, {"id": "4577116", "no": "1164", "ad": "Ahmet ÇETİN", "sinif": 12, "sube": "12 DİZEL MOTORLARI POMPA VE ENJEKTÖR AYAR"}, {"id": "4681722", "no": "106", "ad": "Recep Efe KÖSE", "sinif": 12, "sube": "12- ELEKTİRİKLİ EV ALETLERİ TEKNİK SERVİSİ"}, {"id": "5049487", "no": "55", "ad": "Eray Yasin US", "sinif": 12, "sube": "12- İKLİMLENDİRME"}, {"id": "4122594", "no": "35", "ad": "Eylül İklima SOYLU", "sinif": 12, "sube": "12- KANTİN İŞLETMECİLİĞİ"}, {"id": "4167760", "no": "487", "ad": "Yasin Efe GADİŞ", "sinif": 12, "sube": "12- MAKİNE BAKIM ONARIM"}, {"id": "4560101", "no": "362", "ad": "Sadık Kayra ERGENEKON", "sinif": 12, "sube": "12 MOTOSIKLET TAMİRCİLİĞİ"}, {"id": "4139172", "no": "159", "ad": "Caner GELÇETİN", "sinif": 12, "sube": "12- OTO ELEKTRİK"}, {"id": "4574930", "no": "838", "ad": "Yaşar Efe DEMİR", "sinif": 12, "sube": "12 OTO ELEKTROMEKANİKERLİĞİ"}, {"id": "4779402", "no": "970", "ad": "Hasan Hüseyin ÇETİNKAYA", "sinif": 12, "sube": "12 OTO GÖVDE"}, {"id": "4631968", "no": "1084", "ad": "Emirhan ÜZEN", "sinif": 12, "sube": "12- ÖNDÜZEN AYAR"}, {"id": "4838518", "no": "135", "ad": "Ulaş KARAÇOBAN", "sinif": 12, "sube": "12-BİLİŞM"}, {"id": "4680982", "no": "381", "ad": "Yakup ARSLAN", "sinif": 12, "sube": "12-FIRINCILIK"}, {"id": "4657509", "no": "13", "ad": "Emirhan AKÇAY", "sinif": 12, "sube": "12-GÖRÜNTÜ VE SES"}, {"id": "4439867", "no": "143", "ad": "Abdül Samet KILIÇ", "sinif": 12, "sube": "12-MOTORLU ARAÇLAR"}, {"id": "4175057", "no": "1126", "ad": "Ali SÖZEN", "sinif": 12, "sube": "12-MUHASEBE"}, {"id": "4828957", "no": "56", "ad": "Hira Kerem NUMANOĞLU", "sinif": 12, "sube": "12-STATİK YAPI"}], "kulupler": [{"id": "k1", "ad": "KIZILAY KULÜBÜ", "gun": "SALI", "ogretmenler": ["İSA KUMCU", "BURAK BORHAN"]}, {"id": "k2", "ad": "YEŞİLAY KULÜBÜ", "gun": "SALI", "ogretmenler": ["BARIŞ CEM ATALAR", "ERCAN ATAK"]}, {"id": "k3", "ad": "BEYAZAY KULÜBÜ", "gun": "ÇARŞAMBA", "ogretmenler": ["DAMLA DEDE", "DUYGU YÜCEL"]}, {"id": "k4", "ad": "SİBERAY KULÜBÜ", "gun": "ÇARŞAMBA", "ogretmenler": ["MUSTAFA ŞAHİN", "İBRAHİM ÇELEBİ"]}, {"id": "k5", "ad": "TARİH VE KÜLTÜREL MİRAS KULÜBÜ", "gun": "PERŞEMBE", "ogretmenler": ["İLHAMİ GÜREL", "SİNAN ARSLAN"]}, {"id": "k6", "ad": "TABİAT VE YAŞANABİLİR ÇEVRE KULÜBÜ", "gun": "CUMA", "ogretmenler": ["KUDRET GÜLEÇ", "ÖZLEM ŞENOCAK"]}, {"id": "k7", "ad": "SAĞLIKLI YAŞAM VE FİZİKSEL AKTİVİTE KULÜBÜ", "gun": "CUMA", "ogretmenler": ["ANIL GÜNGÖR", "MUZAFFER YANIK"]}, {"id": "k8", "ad": "YAŞAM BECERİLERİ KULÜBÜ", "gun": "PAZARTESİ", "ogretmenler": ["MİHRİBAN RUKİYE YILMAZ", "AYŞE FİLİZLİ", "MURAT URANÜS"]}, {"id": "k9", "ad": "AHİLİK VE FÜTÜVVET KULÜBÜ (KÜLTÜR DÜNYAMIZ TEMALI)", "gun": "PAZARTESİ", "ogretmenler": ["ŞEMSETTİN ŞENGÜL"]}, {"id": "k10", "ad": "KÜLTÜR EDEBİYAT VE KÜTÜPHANECİLİK KULÜBÜ", "gun": "SALI", "ogretmenler": ["AHMET YAĞ", "GAZİ ŞAHİN", "FİLİZ SARIOĞLU"]}, {"id": "k11", "ad": "SATRANÇ KULÜBÜ", "gun": "PERŞEMBE", "ogretmenler": ["İLHAN ÖZTÜRK"]}, {"id": "k12", "ad": "SOSYAL YARDIMLAŞMA VE DAYANIŞMA VE DEĞERLER KULÜBÜ", "gun": "PERŞEMBE", "ogretmenler": ["ADEM GÜLER", "AYŞEGÜL TÜRKMEN", "MEHMET MERT"]}, {"id": "k13", "ad": "AFET FARKINDALIĞI KULÜBÜ (DOĞA ÇEVRE TOPLUM TEMALI)", "gun": "ÇARŞAMBA", "ogretmenler": ["YUSUF BAT", "OSMAN ARSLAN"]}, {"id": "k14", "ad": "GEZİ KULÜBÜ", "gun": "CUMA", "ogretmenler": ["ARZU HAZİNEDAR", "ERDİNÇ KOÇAN"]}]};
+const GUNLER = ["PAZARTESİ","SALI","ÇARŞAMBA","PERŞEMBE","CUMA"];
+
+/* ============ YARDIMCILAR ============ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const trSort = (a,b) => String(a).localeCompare(String(b),"tr");
+const numSort = (a,b) => (parseInt(a.no)||0)-(parseInt(b.no)||0) || trSort(a.ad,b.ad);
+const kulupById = id => DATA.kulupler.find(k => k.id === id);
+const levelOf = sube => parseInt(sube) || "";
+
+/* ============ VERİ TABANI KATMANI ============ */
+const LS_KEY = "mesem_durum_v1";
+const emptyState = () => ({ assign:{}, gun:{}, extra:[] });
+const useCloud = () => !!(FIREBASE.apiKey && FIREBASE.projectId);
+const docUrl = () => `https://firestore.googleapis.com/v1/projects/${FIREBASE.projectId}/databases/(default)/documents/mesem/durum`;
+
+const Store = {
+  async load(){
+    let s = null;
+    if (useCloud()){
+      const r = await fetch(`${docUrl()}?key=${FIREBASE.apiKey}`);
+      if (r.status === 404) return emptyState();
+      if (!r.ok) throw new Error("Veri tabanı okunamadı ("+r.status+")");
+      const j = await r.json();
+      s = JSON.parse(j.fields.data.stringValue);
+    } else {
+      try { s = JSON.parse(localStorage.getItem(LS_KEY)); } catch(e){}
+    }
+    return Object.assign(emptyState(), s || {});
+  },
+  async write(s){
+    if (useCloud()){
+      const r = await fetch(`${docUrl()}?key=${FIREBASE.apiKey}&updateMask.fieldPaths=data`, {
+        method:"PATCH", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ fields:{ data:{ stringValue: JSON.stringify(s) } } })
+      });
+      if (!r.ok) throw new Error("Kaydedilemedi ("+r.status+")");
+    } else {
+      localStorage.setItem(LS_KEY, JSON.stringify(s));
+    }
+  },
+  /* En güncel veriyi okur, sadece değişiklikleri uygular, geri yazar (başka öğretmenin kaydını ezmemek için) */
+  async update(mutator){
+    const s = await this.load(); mutator(s); await this.write(s); return s;
+  }
+};
+
+/* ============ İNDİRME (XLSX / PDF) ============ */
+function exportXlsx(fileName, sheetName, title, headers, rows){
+  const aoa = [[title], [], headers, ...rows];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = headers.map((h,i) => ({ wch: Math.min(60, Math.max(String(h).length, ...rows.map(r => String(r[i] ?? "").length)) + 2) }));
+  ws["!merges"] = [{ s:{r:0,c:0}, e:{r:0,c:headers.length-1} }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.replace(/[\\/?*\[\]:]/g,"").slice(0,31) || "Liste");
+  XLSX.writeFile(wb, fileName + ".xlsx");
+}
+function exportPdf(title, headers, rows){
+  /* Türkçe karakterlerin sorunsuz çıkması için yazdırma penceresi kullanılır; "PDF olarak kaydet" seçilir. */
+  const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${esc(title)}</title>
+  <style>body{font-family:Arial,sans-serif;font-size:12px;margin:16px}h2{font-size:16px;margin:0 0 10px}
+  table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:5px 6px;text-align:left}
+  th{background:#e3e8f0}tr{page-break-inside:avoid}thead{display:table-header-group}</style></head><body>
+  <h2>${esc(title)}</h2><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead>
+  <tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
+  const f = document.createElement("iframe");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(f);
+  f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(()=>f.remove(), 2000); }, 300);
+}
+const safeName = s => s.replace(/[^\wÇĞİÖŞÜçğıöşü\- ]+/g,"").trim().replace(/\s+/g,"_");
+
+/* ============ GİRİŞ / GEZİNME ============ */
+function login(){
+  if ($("#pw").value === PASSWORD){ sessionStorage.setItem("mesem_ok","1"); showApp(); }
+  else $("#pwerr").classList.remove("hidden");
+}
+$("#pwbtn").onclick = login;
+$("#pw").onkeydown = e => { if (e.key === "Enter") login(); };
+$("#logout").onclick = () => { if (guard()) { sessionStorage.removeItem("mesem_ok"); location.reload(); } };
+$("#home").onclick = () => { if (guard()) renderHome(); };
+function showApp(){
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#store").textContent = useCloud() ? "● Ortak veri tabanı" : "● Yerel kayıt (bu tarayıcı)";
+  renderHome();
+}
+let dirty = false;
+function guard(){ return !dirty || confirm("Kaydedilmemiş değişiklikler var. Yine de çıkılsın mı?"); }
+function setTitle(t){ $("#title").textContent = t; }
+window.addEventListener("beforeunload", e => { if (dirty){ e.preventDefault(); e.returnValue = ""; } });
+
+function renderHome(){
+  dirty = false; setTitle("MESEM Kulüp Yönetimi");
+  $("#main").innerHTML = `
+  <div class="grid2">
+    <button class="big" id="goS">Sınıf Öğretmeni İşlemleri<small>Öğrencilere kulüp ata, sınıf kulüp listesini indir</small></button>
+    <button class="big" id="goK">Kulüp Öğretmeni İşlemleri<small>Kulübüne atanan öğrencileri listele ve indir</small></button>
+    <button class="big" id="goA">İdareci İşlemleri<small>Tüm şubelerin durumunu ve atanmamış öğrencileri gör</small></button>
+  </div>
+  <p class="muted" style="margin-top:20px">${DATA.ogrenciler.length} öğrenci · ${DATA.subeler.length} şube · ${DATA.kulupler.length} kulüp</p>`;
+  $("#goS").onclick = renderClassPage; $("#goK").onclick = renderClubPage; $("#goA").onclick = renderAdminPage;
+}
+
+/* ============ SINIF ÖĞRETMENİ ============ */
+let work = null; // { sube, gun, mode, assign:{id:clubId}, extra:[] }
+
+async function renderClassPage(){
+  dirty = false; setTitle("Sınıf Öğretmeni İşlemleri"); work = null;
+  const levels = [...new Set(DATA.subeler.map(levelOf))].sort((a,b)=>a-b);
+  $("#main").innerHTML = `<div class="card"><div class="row"><div>
+    <label for="sube">Şube / Sınıf</label>
+    <select id="sube"><option value="">— Sınıfınızı seçin —</option>
+    ${levels.map(l=>`<optgroup label="${l}. Sınıf">${DATA.subeler.filter(s=>levelOf(s)===l).map(s=>`<option>${esc(s)}</option>`).join("")}</optgroup>`).join("")}
+    </select></div></div></div><div id="classBody"></div>`;
+  $("#sube").onchange = async e => {
+    if (!guard()){ e.target.value = work ? work.sube : ""; return; }
+    dirty = false;
+    if (!e.target.value){ work = null; $("#classBody").innerHTML = ""; return; }
+    await loadClass(e.target.value);
+  };
+}
+
+async function loadClass(sube){
+  $("#classBody").innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let s;
+  try { s = await Store.load(); } catch(err){ $("#classBody").innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  const base = DATA.ogrenciler.filter(o => o.sube === sube);
+  const extra = s.extra.filter(o => o.sube === sube);
+  const assign = {};
+  [...base, ...extra].forEach(o => { if (s.assign[o.id]) assign[o.id] = s.assign[o.id]; });
+  work = { sube, gun: s.gun[sube] || "", mode: "tavsiye", assign, extra: JSON.parse(JSON.stringify(extra)) };
+  drawClass();
+}
+
+const classStudents = () => [...DATA.ogrenciler.filter(o => o.sube === work.sube), ...work.extra].sort(numSort);
+
+function clubOptions(current){
+  let list = work.mode === "tavsiye" ? DATA.kulupler.filter(k => k.gun === work.gun) : DATA.kulupler.slice();
+  const cur = kulupById(current);
+  if (cur && !list.includes(cur)) list.push(cur);
+  list.sort((a,b)=>trSort(a.ad,b.ad));
+  return `<option value="">— Kulüp seçilmedi —</option>` + list.map(k =>
+    `<option value="${k.id}" ${k.id===current?"selected":""}>${esc(k.ad)}${work.mode==="tum"?" ("+k.gun+")":""}</option>`).join("");
+}
+
+function drawClass(){
+  const sts = classStudents();
+  const needDay = work.mode === "tavsiye" && !work.gun;
+  const recCount = DATA.kulupler.filter(k => k.gun === work.gun).length;
+  $("#classBody").innerHTML = `
+  <div class="card">
+    <div class="row"><div>
+      <label for="gun">${esc(work.sube)} sınıfının okula geldiği gün</label>
+      <select id="gun"><option value="">— Gün seçin —</option>${GUNLER.map(g=>`<option ${g===work.gun?"selected":""}>${g}</option>`).join("")}</select>
+    </div></div>
+    <div class="radios">
+      <label><input type="radio" name="mode" value="tavsiye" ${work.mode==="tavsiye"?"checked":""}> Tavsiye edilen kulüpler</label>
+      <label><input type="radio" name="mode" value="tum" ${work.mode==="tum"?"checked":""}> Tüm kulüpler</label>
+    </div>
+    <p class="muted" style="margin:6px 0 0">${
+      work.mode==="tum" ? "Tüm kulüpler listeleniyor (toplantı günleri parantez içinde)."
+      : needDay ? "Tavsiye edilen kulüpleri görmek için önce sınıfın okula geldiği günü seçin."
+      : `${work.gun} günü toplantı yapan ${recCount} kulüp listeleniyor.`}</p>
+  </div>
+  <div class="card">
+    <div class="bar">
+      <strong>${esc(work.sube)}</strong><span class="badge">${sts.length} öğrenci</span>
+      <span id="state" class="${dirty?"dirty":""}">${dirty?"Kaydedilmemiş değişiklik var":""}</span>
+      <span class="sp"></span>
+      <button class="b sec" id="addSt">+ Listede olmayan öğrenci ekle</button>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>#</th><th>Öğrenci No</th><th>Ad Soyad</th><th style="min-width:280px">Kulüp</th><th></th></tr></thead>
+      <tbody>${sts.map((o,i)=>`<tr>
+        <td>${i+1}</td><td>${esc(o.no)}</td>
+        <td>${esc(o.ad)}${o.manual?` <span class="badge">elle eklendi</span>`:""}</td>
+        <td><select data-id="${esc(o.id)}" class="clubsel" ${needDay?"disabled":""}>${clubOptions(work.assign[o.id])}</select></td>
+        <td>${o.manual?`<button class="x" title="Öğrenciyi kaldır" data-del="${esc(o.id)}">✕</button>`:""}</td>
+      </tr>`).join("")}</tbody></table></div>
+    <div class="bar">
+      <button class="b ok" id="save">Kaydet</button>
+      <span class="sp"></span>
+      <button class="b sec" id="dlx">Excel indir (.xlsx)</button>
+      <button class="b sec" id="dlp">PDF indir</button>
+    </div>
+  </div>`;
+
+  $("#gun").onchange = e => { work.gun = e.target.value; markDirty(); drawClass(); };
+  document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = e => { work.mode = e.target.value; drawClass(); });
+  document.querySelectorAll(".clubsel").forEach(sel => sel.onchange = e => {
+    const id = e.target.dataset.id;
+    if (e.target.value) work.assign[id] = e.target.value; else delete work.assign[id];
+    markDirty();
+  });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    const id = b.dataset.del;
+    if (!confirm("Bu öğrenci listeden kaldırılsın mı?")) return;
+    work.extra = work.extra.filter(o => o.id !== id); delete work.assign[id]; markDirty(); drawClass();
+  });
+  $("#addSt").onclick = openModal;
+  $("#save").onclick = saveClass;
+  $("#dlx").onclick = () => { const d = classExport(); exportXlsx(safeName(work.sube)+"_kulup_listesi", work.sube, d.title, d.headers, d.rows); };
+  $("#dlp").onclick = () => { const d = classExport(); exportPdf(d.title, d.headers, d.rows); };
+}
+function markDirty(){ dirty = true; const s = $("#state"); if (s){ s.className = "dirty"; s.textContent = "Kaydedilmemiş değişiklik var"; } }
+
+async function saveClass(){
+  const btn = $("#save"); btn.disabled = true; btn.textContent = "Kaydediliyor…";
+  const w = work, ids = classStudents().map(o => o.id);
+  try {
+    await Store.update(s => {
+      ids.forEach(id => { if (w.assign[id]) s.assign[id] = w.assign[id]; else delete s.assign[id]; });
+      if (w.gun) s.gun[w.sube] = w.gun; else delete s.gun[w.sube];
+      s.extra = s.extra.filter(o => o.sube !== w.sube).concat(w.extra);
+      Object.keys(s.assign).forEach(id => { /* kaldırılan elle eklenen öğrencilerin atamalarını temizle */
+        if (id.startsWith("m_") && !s.extra.some(o => o.id === id)) delete s.assign[id]; });
+    });
+    dirty = false; btn.disabled = false; btn.textContent = "Kaydet";
+    const st = $("#state"); st.className = "saved"; st.textContent = "✓ Kaydedildi";
+  } catch(err){
+    btn.disabled = false; btn.textContent = "Kaydet"; alert("Kaydedilemedi: " + err.message);
+  }
+}
+
+function classExport(){
+  const rows = classStudents().map((o,i) => {
+    const k = kulupById(work.assign[o.id]);
+    return [i+1, o.no, o.ad, k ? k.ad : "Atanmadı", k ? k.gun : ""];
+  });
+  return { title: `${work.sube} – MESEM Kulüp Listesi` + (work.gun ? ` (Okula geliş günü: ${work.gun})` : ""),
+           headers: ["S.No","Öğrenci No","Ad Soyad","Kulüp","Kulüp Toplantı Günü"], rows };
+}
+
+/* --- öğrenci ekleme penceresi --- */
+function openModal(){
+  $("#mclass").textContent = work.sube + " sınıfına eklenecek"; $("#mad").value = ""; $("#mno").value = "";
+  $("#merr").classList.add("hidden"); $("#modal").classList.remove("hidden"); $("#mad").focus();
+}
+$("#mcancel").onclick = () => $("#modal").classList.add("hidden");
+$("#madd").onclick = () => {
+  const ad = $("#mad").value.replace(/\s+/g," ").trim(), no = $("#mno").value.trim(), err = $("#merr");
+  const fail = m => { err.textContent = m; err.classList.remove("hidden"); };
+  if (!ad) return fail("Ad Soyad girin.");
+  if (!no) return fail("Öğrenci numarası girin.");
+  if (classStudents().some(o => String(o.no) === no) || DATA.ogrenciler.some(o => String(o.no) === no))
+    return fail("Bu öğrenci numarası listede zaten var.");
+  work.extra.push({ id: "m_" + Date.now().toString(36) + Math.random().toString(36).slice(2,5), no, ad, sinif: levelOf(work.sube), sube: work.sube, manual: true });
+  $("#modal").classList.add("hidden"); markDirty(); drawClass();
+};
+
+/* ============ KULÜP ÖĞRETMENİ ============ */
+async function renderClubPage(){
+  dirty = false; setTitle("Kulüp Öğretmeni İşlemleri");
+  const ks = DATA.kulupler.slice().sort((a,b)=>trSort(a.ad,b.ad));
+  $("#main").innerHTML = `<div class="card"><div class="row"><div>
+    <label for="club">Kulüp</label>
+    <select id="club"><option value="">— Kulüp seçin —</option>
+      <option value="ALL">TÜM KULÜPLER (tüm okul listesi)</option>
+      ${ks.map(k=>`<option value="${k.id}">${esc(k.ad)} (${k.gun})</option>`).join("")}</select>
+  </div><div style="flex:0 0 auto"><button class="b sec" id="refresh">Yenile</button></div></div></div>
+  <div id="clubBody"></div>`;
+  $("#club").onchange = drawClub; $("#refresh").onclick = drawClub;
+}
+
+async function drawClub(){
+  const v = $("#club").value, body = $("#clubBody");
+  if (!v){ body.innerHTML = ""; return; }
+  body.innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let s;
+  try { s = await Store.load(); } catch(err){ body.innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  const all = [...DATA.ogrenciler, ...s.extra];
+  const all_ = v === "ALL";
+  let list = all.filter(o => s.assign[o.id] && (all_ || s.assign[o.id] === v));
+  const kOrder = id => DATA.kulupler.findIndex(k => k.id === id);
+  list.sort((a,b) => (all_ ? trSort(kulupById(s.assign[a.id]).ad, kulupById(s.assign[b.id]).ad) : 0)
+    || (a.sinif - b.sinif) || trSort(a.sube, b.sube) || numSort(a,b));
+  const k = all_ ? null : kulupById(v);
+  const headers = all_ ? ["S.No","Kulüp","Toplantı Günü","Sınıf","Şube","Öğrenci No","Ad Soyad"]
+                       : ["S.No","Sınıf","Şube","Öğrenci No","Ad Soyad"];
+  const rows = list.map((o,i) => {
+    const kk = kulupById(s.assign[o.id]);
+    return all_ ? [i+1, kk.ad, kk.gun, o.sinif, o.sube, o.no, o.ad] : [i+1, o.sinif, o.sube, o.no, o.ad];
+  });
+  const title = all_ ? "MESEM – Tüm Kulüpler Öğrenci Listesi" : `${k.ad} – Öğrenci Listesi (${k.gun})`;
+  body.innerHTML = `<div class="card">
+    <div class="bar"><strong>${esc(all_ ? "Tüm kulüpler" : k.ad)}</strong><span class="badge">${list.length} öğrenci</span></div>
+    ${all_ ? "" : `<p class="muted" style="margin:0 0 6px">Toplantı günü: <b>${k.gun}</b> · Danışman öğretmenler: ${esc(k.ogretmenler.join(", "))}</p>`}
+    ${list.length ? `<div class="tw"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="bar"><span class="sp"></span>
+        <button class="b sec" id="kx">Excel indir (.xlsx)</button><button class="b sec" id="kp">PDF indir</button></div>`
+      : `<p class="muted">Bu seçim için henüz kulübe atanmış öğrenci yok.</p>`}
+  </div>`;
+  if (list.length){
+    $("#kx").onclick = () => exportXlsx(safeName(all_ ? "tum_kulupler" : k.ad), all_ ? "Tüm Kulüpler" : k.ad.slice(0,28), title, headers, rows);
+    $("#kp").onclick = () => exportPdf(title, headers, rows);
+  }
+}
+
+/* ============ İDARECİ ============ */
+async function renderAdminPage(){
+  dirty = false; setTitle("İdareci İşlemleri");
+  const body = $("#main"); body.innerHTML = `<p class="muted">Yükleniyor…</p>`;
+  let s;
+  try { s = await Store.load(); } catch(err){ body.innerHTML = `<p style="color:#c0392b">${esc(err.message)}</p>`; return; }
+  const all = [...DATA.ogrenciler, ...s.extra];
+  const bySube = {};
+  DATA.subeler.forEach(sb => bySube[sb] = []);
+  all.forEach(o => { (bySube[o.sube] = bySube[o.sube] || []).push(o); });
+  const sumHeaders = ["Şube","Okula Geliş Günü","Öğrenci Sayısı","Kulübü Atanan","Kulübü Atanmayan","Durum"];
+  const sumRows = DATA.subeler.map(sb => {
+    const l = bySube[sb], a = l.filter(o => s.assign[o.id]).length;
+    return [sb, s.gun[sb] || "Seçilmedi", l.length, a, l.length - a, a === l.length && l.length ? "Tamamlandı" : a ? "Devam ediyor" : "Başlanmadı"];
+  });
+  const tot = sumRows.reduce((t,r) => [t[0]+r[2], t[1]+r[3]], [0,0]);
+  const doneCls = sumRows.filter(r => r[5] === "Tamamlandı").length;
+  const unHeaders = ["S.No","Sınıf","Şube","Öğrenci No","Ad Soyad"];
+  const unRows = all.filter(o => !s.assign[o.id]).sort((a,b) => (a.sinif-b.sinif) || trSort(a.sube,b.sube) || numSort(a,b))
+    .map((o,i) => [i+1, o.sinif, o.sube, o.no, o.ad]);
+  const tbl = (h,r) => `<div class="tw"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${r.map(x=>`<tr>${x.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  body.innerHTML = `
+  <div class="card">
+    <div class="bar"><strong>Genel durum</strong>
+      <span class="badge">${tot[1]} / ${tot[0]} öğrenciye kulüp atandı</span>
+      <span class="badge">${doneCls} / ${DATA.subeler.length} şube tamamlandı</span>
+      <span class="sp"></span><button class="b sec" id="aref">Yenile</button></div>
+    ${tbl(sumHeaders, sumRows)}
+    <div class="bar"><span class="sp"></span><button class="b sec" id="sx">Excel indir (.xlsx)</button><button class="b sec" id="sp">PDF indir</button></div>
+  </div>
+  <div class="card">
+    <div class="bar"><strong>Kulübü atanmamış öğrenciler</strong><span class="badge">${unRows.length} öğrenci</span></div>
+    ${unRows.length ? tbl(unHeaders, unRows) + `<div class="bar"><span class="sp"></span><button class="b sec" id="ux">Excel indir (.xlsx)</button><button class="b sec" id="up">PDF indir</button></div>` : `<p class="muted">Tüm öğrencilere kulüp atanmış.</p>`}
+  </div>
+  <p class="muted">Kulüp bazlı veya tüm okul kulüp listesi için "Kulüp Öğretmeni İşlemleri" bölümünü kullanabilirsiniz.</p>`;
+  $("#aref").onclick = renderAdminPage;
+  $("#sx").onclick = () => exportXlsx("sube_durum_ozeti","Şube Durumu","MESEM – Şube Bazlı Kulüp Atama Durumu",sumHeaders,sumRows);
+  $("#sp").onclick = () => exportPdf("MESEM – Şube Bazlı Kulüp Atama Durumu",sumHeaders,sumRows);
+  if (unRows.length){
+    $("#ux").onclick = () => exportXlsx("kulubu_atanmamis_ogrenciler","Atanmamış","MESEM – Kulübü Atanmamış Öğrenciler",unHeaders,unRows);
+    $("#up").onclick = () => exportPdf("MESEM – Kulübü Atanmamış Öğrenciler",unHeaders,unRows);
+  }
+}
+
+if (sessionStorage.getItem("mesem_ok")) showApp();
+</script>
+</body>
+</html>
